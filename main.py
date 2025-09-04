@@ -86,6 +86,7 @@ async def on_ready():
 
 # Currency Commands
 @bot.command(name='balance', aliases=['bal', 'money'])
+@commands.cooldown(1, 3, commands.BucketType.user)
 async def balance(ctx):
     """Check your rupiah balance"""
     rupiah = await get_rupiah(ctx.author.id)
@@ -103,6 +104,7 @@ async def balance(ctx):
     await ctx.send(embed=embed)
 
 @bot.command(name='daily')
+@commands.cooldown(1, 5, commands.BucketType.user)
 async def daily_reward(ctx):
     """Claim your daily rupiah reward"""
     user_data = await get_user_data(ctx.author.id)
@@ -141,6 +143,7 @@ async def daily_reward(ctx):
 
 # Basic Gambling Commands
 @bot.command(name='coinflip', aliases=['cf'])
+@commands.cooldown(1, 4, commands.BucketType.user)
 async def coinflip(ctx, bet: int, choice: str = None):
     """Bet rupiah on a coin flip (heads/tails)"""
     if bet <= 0:
@@ -226,6 +229,7 @@ class BlackjackGame:
 active_blackjack_games = {}
 
 @bot.command(name='blackjack', aliases=['bj'])
+@commands.cooldown(1, 5, commands.BucketType.user)
 async def blackjack(ctx, bet: int):
     """Play blackjack against the house"""
     if bet <= 0:
@@ -398,6 +402,7 @@ async def handle_blackjack_end(ctx, reason):
 
 # Slots Game
 @bot.command(name='slots', aliases=['slot'])
+@commands.cooldown(1, 4, commands.BucketType.user)
 async def slots_game(ctx, bet: int):
     """Play the slot machine!"""
     if bet <= 0:
@@ -490,6 +495,7 @@ async def slots_game(ctx, bet: int):
 
 # Horse Racing
 @bot.command(name='horserace', aliases=['hr'])
+@commands.cooldown(1, 5, commands.BucketType.user)
 async def horse_race(ctx, bet: int, horse: int):
     """Bet on horse racing (horses 1-6)"""
     if bet <= 0:
@@ -599,6 +605,7 @@ async def check_vip_upgrade(user_id):
     return None
 
 @bot.command(name='vip')
+@commands.cooldown(1, 3, commands.BucketType.user)
 async def vip_status(ctx):
     """Check your VIP status and benefits"""
     user_data = await get_user_data(ctx.author.id)
@@ -638,6 +645,7 @@ async def vip_status(ctx):
 
 # Loan System
 @bot.command(name='loan')
+@commands.cooldown(1, 5, commands.BucketType.user)
 async def request_loan(ctx, amount: int):
     """Request a loan (VIP level 1+ required)"""
     if amount <= 0:
@@ -716,6 +724,7 @@ async def request_loan(ctx, amount: int):
     await message.clear_reactions()
 
 @bot.command(name='repay')
+@commands.cooldown(1, 3, commands.BucketType.user)
 async def repay_loan(ctx, amount: Optional[int] = None):
     """Repay your loan (full amount if no amount specified)"""
     user_data = await get_user_data(ctx.author.id)
@@ -839,6 +848,7 @@ async def update_game_stats(user_id, won, amount):
 
 # Leaderboard
 @bot.command(name='leaderboard', aliases=['lb', 'top'])
+@commands.cooldown(1, 5, commands.BucketType.user)
 async def leaderboard(ctx):
     """Show the top rupiah holders"""
     conn = sqlite3.connect('gambling_bot.db')
@@ -873,6 +883,7 @@ async def leaderboard(ctx):
 
 # Minigames for Earning Rupiah
 @bot.command(name='trivia')
+@commands.cooldown(1, 5, commands.BucketType.user)
 async def trivia_game(ctx):
     """Answer trivia questions to earn rupiah!"""
     questions = [
@@ -952,6 +963,7 @@ async def trivia_game(ctx):
         await message.clear_reactions()
 
 @bot.command(name='guess')
+@commands.cooldown(1, 5, commands.BucketType.user)
 async def number_guess(ctx):
     """Guess a number between 1-100 to win rupiah!"""
     target = random.randint(1, 100)
@@ -1012,6 +1024,7 @@ async def number_guess(ctx):
     await ctx.send(embed=lose_embed)
 
 @bot.command(name='rps')
+@commands.cooldown(1, 3, commands.BucketType.user)
 async def rock_paper_scissors(ctx):
     """Play Rock Paper Scissors against the bot!"""
     choices = ["🪨", "📄", "✂️"]
@@ -1067,6 +1080,7 @@ async def rock_paper_scissors(ctx):
         await message.clear_reactions()
 
 @bot.command(name='reaction')
+@commands.cooldown(1, 4, commands.BucketType.user)
 async def reaction_game(ctx):
     """Test your reaction time!"""
     embed = discord.Embed(title="⚡ Reaction Time Challenge!", color=0xffd93d)
@@ -1138,6 +1152,7 @@ async def reaction_game(ctx):
 
 # Commands List
 @bot.command(name='commands', aliases=['cmd'])
+@commands.cooldown(1, 3, commands.BucketType.user)
 async def help_command(ctx):
     """Show available commands"""
     embed = discord.Embed(title="🎰 Rupiah Casino Bot Commands", color=0xffd700)
@@ -1192,7 +1207,13 @@ async def help_command(ctx):
 # Error handling
 @bot.event
 async def on_command_error(ctx, error):
-    if isinstance(error, commands.MissingPermissions):
+    if isinstance(error, commands.CommandOnCooldown):
+        embed = discord.Embed(title="⏰ Cooldown Active!", color=0xff6b6b)
+        embed.add_field(name="Wait Time", value=f"{error.retry_after:.1f} seconds", inline=True)
+        embed.add_field(name="Reason", value="Prevents command spam", inline=True)
+        embed.set_footer(text="Please wait before using this command again")
+        await ctx.send(embed=embed, delete_after=5)  # Auto-delete after 5 seconds
+    elif isinstance(error, commands.MissingPermissions):
         await ctx.send("❌ You don't have permission to use this command!")
     elif isinstance(error, commands.MemberNotFound):
         await ctx.send("❌ Member not found!")
