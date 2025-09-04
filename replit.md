@@ -18,7 +18,8 @@ A comprehensive Discord gambling bot featuring a robust rupiah currency system w
 ## Features
 ### Currency System
 - **Rupiah Currency**: Robust currency with validation and error prevention
-- **Daily Rewards**: 500 base + VIP bonus rupiah daily
+- **Daily Rewards**: 500 base + VIP bonus + streak multiplier
+- **Daily Streaks**: Up to 3x multiplier for consecutive logins
 - **Transaction Safety**: Atomic operations with rollback protection
 - **Balance Validation**: Prevents negative balances and overflow
 
@@ -29,10 +30,15 @@ A comprehensive Discord gambling bot featuring a robust rupiah currency system w
 - **Slots**: 3-reel slot machine with multiple symbols
 
 ### Minigames (Skill-Based)
-- **Trivia**: Answer questions to earn rupiah (up to 250 Rp)
-- **Number Guessing**: Guess the number for rewards (up to 300 Rp)
-- **Rock Paper Scissors**: Beat the bot (up to 150 Rp)
-- **Reaction Test**: Fast clicking challenge (up to 200 Rp)
+- **Trivia**: Answer questions to earn rupiah (up to 750 Rp)
+- **Number Guessing**: Guess the number for rewards (up to 800 Rp)
+- **Rock Paper Scissors**: Beat the bot (up to 400 Rp)
+- **Reaction Test**: Fast clicking challenge (up to 600 Rp)
+
+### PvP Features
+- **Rob System**: Steal rupiah from other users (5min cooldown)
+- **VIP Protection**: Level 3+ VIP users immune to robbery
+- **Risk/Reward**: Failed robbery attempts have penalties
 
 ### VIP System
 - **6 Levels**: Regular → Bronze → Silver → Gold → Diamond → Royal
@@ -63,10 +69,13 @@ A comprehensive Discord gambling bot featuring a robust rupiah currency system w
 - `!horserace <bet> <horse 1-6>` - Bet on horse racing
 
 ### Minigames (Earn Rupiah)
-- `!trivia` - Answer trivia questions (up to 250 Rp)
-- `!guess` - Number guessing game (up to 300 Rp)
-- `!rps` - Rock Paper Scissors against bot (up to 150 Rp)
-- `!reaction` - Reaction time challenge (up to 200 Rp)
+- `!trivia` - Answer trivia questions (up to 750 Rp)
+- `!guess` - Number guessing game (up to 800 Rp)
+- `!rps` - Rock Paper Scissors against bot (up to 400 Rp)
+- `!reaction` - Reaction time challenge (up to 600 Rp)
+
+### PvP Commands
+- `!rob <user>` - Attempt to steal rupiah from another user
 
 ### VIP & Loans
 - `!vip` - Check VIP status and benefits

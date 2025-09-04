@@ -23,6 +23,7 @@ def init_database():
         user_id INTEGER PRIMARY KEY,
         rupiah INTEGER DEFAULT 1000,
         daily_last_claim TEXT,
+        daily_streak INTEGER DEFAULT 0,
         total_winnings INTEGER DEFAULT 0,
         total_losses INTEGER DEFAULT 0,
         games_played INTEGER DEFAULT 0,
@@ -106,11 +107,13 @@ async def balance(ctx):
 @bot.command(name='daily')
 @commands.cooldown(1, 5, commands.BucketType.user)
 async def daily_reward(ctx):
-    """Claim your daily rupiah reward"""
+    """Claim your daily rupiah reward with streak bonuses!"""
     user_data = await get_user_data(ctx.author.id)
     last_claim = user_data[2]
+    current_streak = user_data[3] or 0
     
     today = datetime.datetime.now().strftime('%Y-%m-%d')
+    yesterday = (datetime.datetime.now() - datetime.timedelta(days=1)).strftime('%Y-%m-%d')
     
     if last_claim == today:
         embed = discord.Embed(title="⏰ Already Claimed!", 
@@ -119,25 +122,48 @@ async def daily_reward(ctx):
         await ctx.send(embed=embed)
         return
     
-    # Calculate daily reward based on VIP level
+    # Calculate streak
+    if last_claim == yesterday:
+        # Continue streak
+        new_streak = current_streak + 1
+    elif last_claim is None or last_claim != yesterday:
+        # Start new streak or reset
+        new_streak = 1
+    else:
+        new_streak = 1
+    
+    # Calculate daily reward with streak multiplier
     base_reward = 500
     vip_level = user_data[6]
     vip_bonus = vip_level * 100
-    total_reward = base_reward + vip_bonus
+    
+    # Streak bonus: +50% per day up to 300% (7 days)
+    streak_multiplier = min(1 + (new_streak - 1) * 0.5, 3.0)
+    streak_bonus = int((base_reward + vip_bonus) * (streak_multiplier - 1))
+    total_reward = int((base_reward + vip_bonus) * streak_multiplier)
     
     await update_rupiah(ctx.author.id, total_reward)
     
     conn = sqlite3.connect('gambling_bot.db')
     c = conn.cursor()
-    c.execute('UPDATE users SET daily_last_claim = ? WHERE user_id = ?', (today, str(ctx.author.id)))
+    c.execute('UPDATE users SET daily_last_claim = ?, daily_streak = ? WHERE user_id = ?', 
+             (today, new_streak, str(ctx.author.id)))
     conn.commit()
     conn.close()
     
     embed = discord.Embed(title="🎁 Daily Reward Claimed!", color=0x4ecdc4)
-    embed.add_field(name="Reward", value=f"💵 {total_reward:,} Rp", inline=False)
+    embed.add_field(name="Base Reward", value=f"💵 {base_reward:,} Rp", inline=True)
+    
     if vip_bonus > 0:
         embed.add_field(name="VIP Bonus", value=f"✨ +{vip_bonus:,} Rp", inline=True)
-    embed.set_footer(text="Come back tomorrow for another reward!")
+    
+    if new_streak > 1:
+        embed.add_field(name="🔥 Streak Bonus!", value=f"Day {new_streak} (+{streak_bonus:,} Rp)", inline=True)
+        if new_streak >= 7:
+            embed.add_field(name="🏆 Achievement!", value="7+ Day Streak Master!", inline=False)
+    
+    embed.add_field(name="Total Reward", value=f"💰 {total_reward:,} Rp", inline=False)
+    embed.set_footer(text=f"Current streak: {new_streak} days. Keep it up!")
     
     await ctx.send(embed=embed)
 
@@ -887,36 +913,26 @@ async def leaderboard(ctx):
 async def trivia_game(ctx):
     """Answer trivia questions to earn rupiah!"""
     questions = [
-        {
-            "question": "What is the capital of Indonesia?",
-            "options": ["A) Jakarta", "B) Surabaya", "C) Bandung", "D) Medan"],
-            "answer": "A",
-            "reward": 200
-        },
-        {
-            "question": "Which planet is known as the Red Planet?",
-            "options": ["A) Venus", "B) Mars", "C) Jupiter", "D) Saturn"],
-            "answer": "B",
-            "reward": 150
-        },
-        {
-            "question": "What is 15 x 8?",
-            "options": ["A) 120", "B) 110", "C) 130", "D) 125"],
-            "answer": "A",
-            "reward": 100
-        },
-        {
-            "question": "Which programming language is known for web development?",
-            "options": ["A) Python", "B) JavaScript", "C) C++", "D) Java"],
-            "answer": "B",
-            "reward": 180
-        },
-        {
-            "question": "What year did Indonesia declare independence?",
-            "options": ["A) 1945", "B) 1944", "C) 1946", "D) 1947"],
-            "answer": "A",
-            "reward": 250
-        }
+        {"question": "What is the capital of Indonesia?", "options": ["A) Jakarta", "B) Surabaya", "C) Bandung", "D) Medan"], "answer": "A", "reward": 500},
+        {"question": "Which planet is known as the Red Planet?", "options": ["A) Venus", "B) Mars", "C) Jupiter", "D) Saturn"], "answer": "B", "reward": 400},
+        {"question": "What is 25 x 16?", "options": ["A) 400", "B) 410", "C) 390", "D) 420"], "answer": "A", "reward": 600},
+        {"question": "Which programming language is known for web development?", "options": ["A) Python", "B) JavaScript", "C) C++", "D) Java"], "answer": "B", "reward": 450},
+        {"question": "What year did Indonesia declare independence?", "options": ["A) 1945", "B) 1944", "C) 1946", "D) 1947"], "answer": "A", "reward": 550},
+        {"question": "Who painted the Mona Lisa?", "options": ["A) Van Gogh", "B) Da Vinci", "C) Picasso", "D) Monet"], "answer": "B", "reward": 400},
+        {"question": "What is the largest ocean on Earth?", "options": ["A) Atlantic", "B) Indian", "C) Arctic", "D) Pacific"], "answer": "D", "reward": 350},
+        {"question": "Which element has the symbol 'Au'?", "options": ["A) Silver", "B) Gold", "C) Copper", "D) Iron"], "answer": "B", "reward": 500},
+        {"question": "What is the speed of light?", "options": ["A) 300,000 km/s", "B) 150,000 km/s", "C) 299,792,458 m/s", "D) 250,000 km/s"], "answer": "C", "reward": 750},
+        {"question": "Which country has the most time zones?", "options": ["A) Russia", "B) USA", "C) China", "D) Canada"], "answer": "A", "reward": 600},
+        {"question": "What is the smallest prime number?", "options": ["A) 0", "B) 1", "C) 2", "D) 3"], "answer": "C", "reward": 400},
+        {"question": "Who invented the telephone?", "options": ["A) Edison", "B) Bell", "C) Tesla", "D) Marconi"], "answer": "B", "reward": 450},
+        {"question": "What is the currency of Japan?", "options": ["A) Yuan", "B) Won", "C) Yen", "D) Ringgit"], "answer": "C", "reward": 300},
+        {"question": "Which gas makes up most of Earth's atmosphere?", "options": ["A) Oxygen", "B) Carbon Dioxide", "C) Nitrogen", "D) Hydrogen"], "answer": "C", "reward": 500},
+        {"question": "What is 144 ÷ 12?", "options": ["A) 12", "B) 10", "C) 14", "D) 11"], "answer": "A", "reward": 350},
+        {"question": "Which planet is closest to the Sun?", "options": ["A) Venus", "B) Mercury", "C) Earth", "D) Mars"], "answer": "B", "reward": 400},
+        {"question": "Who wrote Romeo and Juliet?", "options": ["A) Dickens", "B) Shakespeare", "C) Austen", "D) Wilde"], "answer": "B", "reward": 450},
+        {"question": "What is the hardest natural substance?", "options": ["A) Iron", "B) Quartz", "C) Diamond", "D) Gold"], "answer": "C", "reward": 500},
+        {"question": "Which Indonesian island is known as 'Island of Gods'?", "options": ["A) Java", "B) Bali", "C) Sumatra", "D) Lombok"], "answer": "B", "reward": 600},
+        {"question": "What does 'www' stand for?", "options": ["A) World Wide Web", "B) World Wide Wait", "C) World Web Wide", "D) Wide World Web"], "answer": "A", "reward": 350}
     ]
     
     question = random.choice(questions)
@@ -948,8 +964,8 @@ async def trivia_game(ctx):
         else:
             result_embed = discord.Embed(title="❌ Wrong Answer!", color=0xff6b6b)
             result_embed.add_field(name="Correct Answer", value=question["answer"], inline=True)
-            # Small consolation prize
-            consolation = 25
+            # Increased consolation prize
+            consolation = 100
             await update_rupiah(ctx.author.id, consolation)
             result_embed.add_field(name="Consolation Prize", value=f"💵 +{consolation} Rp", inline=True)
         
@@ -969,7 +985,7 @@ async def number_guess(ctx):
     target = random.randint(1, 100)
     max_attempts = 6
     attempts = 0
-    base_reward = 300
+    base_reward = 800
     
     embed = discord.Embed(title="🎯 Number Guessing Game!", color=0xffd93d)
     embed.add_field(name="Challenge", value="I'm thinking of a number between 1-100", inline=False)
@@ -990,7 +1006,7 @@ async def number_guess(ctx):
                 attempts += 1
                 
                 if guess == target:
-                    reward = base_reward - (attempts - 1) * 40
+                    reward = base_reward - (attempts - 1) * 100
                     await update_rupiah(ctx.author.id, reward)
                     win_embed = discord.Embed(title="🎉 Correct!", color=0x4ecdc4)
                     win_embed.add_field(name="Number", value=str(target), inline=True)
@@ -1017,8 +1033,8 @@ async def number_guess(ctx):
     # Game over - max attempts reached
     lose_embed = discord.Embed(title="🎯 Game Over!", color=0xff6b6b)
     lose_embed.add_field(name="The Number Was", value=str(target), inline=True)
-    # Small consolation prize for trying
-    consolation = 50
+    # Increased consolation prize for trying
+    consolation = 150
     await update_rupiah(ctx.author.id, consolation)
     lose_embed.add_field(name="Consolation Prize", value=f"💵 +{consolation} Rp", inline=True)
     await ctx.send(embed=lose_embed)
@@ -1032,7 +1048,7 @@ async def rock_paper_scissors(ctx):
     
     embed = discord.Embed(title="🪨📄✂️ Rock Paper Scissors!", color=0xffd93d)
     embed.add_field(name="Choose Your Move", value="React with your choice!", inline=False)
-    embed.add_field(name="Rewards", value="Win: 150 Rp\nTie: 50 Rp\nLose: 25 Rp", inline=True)
+    embed.add_field(name="Rewards", value="Win: 400 Rp\nTie: 150 Rp\nLose: 75 Rp", inline=True)
     embed.set_footer(text="React with 🪨 📄 or ✂️")
     
     message = await ctx.send(embed=embed)
@@ -1054,17 +1070,17 @@ async def rock_paper_scissors(ctx):
         # Determine winner
         if user_choice == bot_choice:
             result_embed.add_field(name="🤝 Result", value="It's a tie!", inline=False)
-            reward = 50
+            reward = 150
             result_embed.color = 0xffd93d
         elif (user_choice == "🪨" and bot_choice == "✂️") or \
              (user_choice == "📄" and bot_choice == "🪨") or \
              (user_choice == "✂️" and bot_choice == "📄"):
             result_embed.add_field(name="🎉 Result", value="You win!", inline=False)
-            reward = 150
+            reward = 400
             result_embed.color = 0x4ecdc4
         else:
             result_embed.add_field(name="💸 Result", value="You lose!", inline=False)
-            reward = 25
+            reward = 75
             result_embed.color = 0xff6b6b
         
         await update_rupiah(ctx.author.id, reward)
@@ -1108,25 +1124,25 @@ async def reaction_game(ctx):
         end_time = asyncio.get_event_loop().time()
         reaction_time = end_time - start_time
         
-        # Calculate reward based on reaction time
+        # Calculate reward based on reaction time - increased rewards
         if reaction_time <= 0.5:
-            reward = 200
+            reward = 600
             grade = "⚡ LIGHTNING FAST!"
             color = 0x4ecdc4
         elif reaction_time <= 1.0:
-            reward = 150
+            reward = 450
             grade = "🔥 Very Fast!"
             color = 0x4ecdc4
         elif reaction_time <= 1.5:
-            reward = 100
+            reward = 300
             grade = "👍 Good!"
             color = 0xffd93d
         elif reaction_time <= 2.5:
-            reward = 75
+            reward = 200
             grade = "🐌 A bit slow..."
             color = 0xff6b6b
         else:
-            reward = 50
+            reward = 100
             grade = "🦥 Very slow!"
             color = 0xff6b6b
         
@@ -1143,12 +1159,93 @@ async def reaction_game(ctx):
     except asyncio.TimeoutError:
         timeout_embed = discord.Embed(title="😴 Too Slow!", color=0xff6b6b)
         timeout_embed.description = "You took more than 5 seconds!"
-        # Small consolation prize
-        consolation = 25
+        # Increased consolation prize
+        consolation = 75
         await update_rupiah(ctx.author.id, consolation)
         timeout_embed.add_field(name="Consolation Prize", value=f"💵 +{consolation} Rp", inline=True)
         await message.edit(embed=timeout_embed)
         await message.clear_reactions()
+
+# Rob Feature
+@bot.command(name='rob')
+@commands.cooldown(1, 300, commands.BucketType.user)  # 5 minute cooldown
+async def rob_user(ctx, target: discord.Member):
+    """Attempt to rob another user's rupiah!"""
+    if target.id == ctx.author.id:
+        await ctx.send("❌ You can't rob yourself!")
+        return
+    
+    if target.bot:
+        await ctx.send("❌ You can't rob bots!")
+        return
+    
+    robber_data = await get_user_data(ctx.author.id)
+    target_data = await get_user_data(target.id)
+    
+    robber_rupiah = robber_data[1]
+    target_rupiah = target_data[1]
+    target_vip = target_data[6]
+    
+    # Minimum rupiah requirement
+    if robber_rupiah < 1000:
+        await ctx.send("❌ You need at least 1,000 Rp to attempt a robbery!")
+        return
+    
+    if target_rupiah < 500:
+        await ctx.send(f"❌ {target.display_name} doesn't have enough rupiah to rob!")
+        return
+    
+    # VIP Level 3+ immunity (Gold, Diamond, Royal)
+    if target_vip >= 3:
+        embed = discord.Embed(title="🛡️ VIP Protection!", color=0xffd700)
+        embed.add_field(name="Immune Target", value=f"{target.display_name} has VIP Level {target_vip} protection!", inline=False)
+        embed.add_field(name="Penalty", value="Failed robbery attempt: -200 Rp", inline=True)
+        await update_rupiah(ctx.author.id, -200)
+        await ctx.send(embed=embed)
+        return
+    
+    # Success rate calculation (30-70% based on target's rupiah)
+    max_success_rate = 70
+    min_success_rate = 30
+    wealth_factor = min(target_rupiah / 10000, 1.0)  # More rupiah = lower success rate
+    success_rate = max_success_rate - (wealth_factor * (max_success_rate - min_success_rate))
+    
+    rob_success = random.random() * 100 < success_rate
+    
+    embed = discord.Embed(title="🧑‍🦯 Robbery Attempt!", color=0x2f3136)
+    embed.add_field(name="Robber", value=ctx.author.display_name, inline=True)
+    embed.add_field(name="Target", value=target.display_name, inline=True)
+    
+    if rob_success:
+        # Successful robbery
+        max_steal = min(target_rupiah * 0.15, 2000)  # Max 15% or 2000 Rp
+        stolen_amount = random.randint(int(max_steal * 0.5), int(max_steal))
+        
+        await update_rupiah(ctx.author.id, stolen_amount)
+        await update_rupiah(target.id, -stolen_amount)
+        
+        embed.add_field(name="🎉 Success!", value=f"Stole {stolen_amount:,} Rp!", inline=False)
+        embed.color = 0x4ecdc4
+        
+        # Notify target via DM (if possible)
+        try:
+            target_dm = discord.Embed(title="🚨 You've Been Robbed!", color=0xff6b6b)
+            target_dm.add_field(name="Robber", value=ctx.author.display_name, inline=True)
+            target_dm.add_field(name="Stolen", value=f"{stolen_amount:,} Rp", inline=True)
+            target_dm.add_field(name="Server", value=ctx.guild.name, inline=True)
+            await target.send(embed=target_dm)
+        except:
+            pass  # Ignore if DMs are disabled
+        
+    else:
+        # Failed robbery
+        penalty = random.randint(200, 500)
+        await update_rupiah(ctx.author.id, -penalty)
+        
+        embed.add_field(name="❌ Failed!", value=f"Caught! Penalty: -{penalty:,} Rp", inline=False)
+        embed.color = 0xff6b6b
+    
+    await ctx.send(embed=embed)
 
 # Commands List
 @bot.command(name='commands', aliases=['cmd'])
@@ -1164,6 +1261,7 @@ async def help_command(ctx):
 `!leaderboard` - Top rupiah holders
     """
     embed.add_field(name="💰 Currency", value=currency_cmds, inline=False)
+    embed.add_field(name="🔥 Daily Streak", value="Login daily for streak bonuses!\nUp to 3x multiplier at 7+ days!", inline=False)
     
     # Gambling commands
     gambling_cmds = """
@@ -1176,12 +1274,19 @@ async def help_command(ctx):
     
     # Minigames commands
     minigame_cmds = """
-`!trivia` - Answer trivia questions (up to 250 Rp)
-`!guess` - Number guessing game (up to 300 Rp)
-`!rps` - Rock Paper Scissors (up to 150 Rp)
-`!reaction` - Reaction time test (up to 200 Rp)
+`!trivia` - Answer trivia questions (up to 750 Rp)
+`!guess` - Number guessing game (up to 800 Rp)
+`!rps` - Rock Paper Scissors (up to 400 Rp)
+`!reaction` - Reaction time test (up to 600 Rp)
     """
     embed.add_field(name="🎮 Minigames", value=minigame_cmds, inline=False)
+    
+    # PvP commands
+    pvp_cmds = """
+`!rob <user>` - Attempt to steal rupiah from another user
+(VIP Level 3+ users are immune to robbery)
+    """
+    embed.add_field(name="⚔️ PvP", value=pvp_cmds, inline=False)
     
     # VIP & Loans
     vip_cmds = """
