@@ -871,6 +871,271 @@ async def leaderboard(ctx):
     embed.description = leaderboard_text
     await ctx.send(embed=embed)
 
+# Minigames for Earning Rupiah
+@bot.command(name='trivia')
+async def trivia_game(ctx):
+    """Answer trivia questions to earn rupiah!"""
+    questions = [
+        {
+            "question": "What is the capital of Indonesia?",
+            "options": ["A) Jakarta", "B) Surabaya", "C) Bandung", "D) Medan"],
+            "answer": "A",
+            "reward": 200
+        },
+        {
+            "question": "Which planet is known as the Red Planet?",
+            "options": ["A) Venus", "B) Mars", "C) Jupiter", "D) Saturn"],
+            "answer": "B",
+            "reward": 150
+        },
+        {
+            "question": "What is 15 x 8?",
+            "options": ["A) 120", "B) 110", "C) 130", "D) 125"],
+            "answer": "A",
+            "reward": 100
+        },
+        {
+            "question": "Which programming language is known for web development?",
+            "options": ["A) Python", "B) JavaScript", "C) C++", "D) Java"],
+            "answer": "B",
+            "reward": 180
+        },
+        {
+            "question": "What year did Indonesia declare independence?",
+            "options": ["A) 1945", "B) 1944", "C) 1946", "D) 1947"],
+            "answer": "A",
+            "reward": 250
+        }
+    ]
+    
+    question = random.choice(questions)
+    
+    embed = discord.Embed(title="🧠 Trivia Challenge!", color=0x4ecdc4)
+    embed.add_field(name="Question", value=question["question"], inline=False)
+    
+    options_text = "\n".join(question["options"])
+    embed.add_field(name="Options", value=options_text, inline=False)
+    embed.add_field(name="Reward", value=f"💵 {question['reward']} Rp", inline=True)
+    embed.set_footer(text="React with 🇦 🇧 🇨 🇩 to answer!")
+    
+    message = await ctx.send(embed=embed)
+    reactions = ["🇦", "🇧", "🇨", "🇩"]
+    for reaction in reactions:
+        await message.add_reaction(reaction)
+    
+    def check(reaction, user):
+        return user == ctx.author and str(reaction.emoji) in reactions and reaction.message.id == message.id
+    
+    try:
+        reaction, user = await bot.wait_for('reaction_add', timeout=30.0, check=check)
+        user_answer = {"🇦": "A", "🇧": "B", "🇨": "C", "🇩": "D"}[str(reaction.emoji)]
+        
+        if user_answer == question["answer"]:
+            await update_rupiah(ctx.author.id, question["reward"])
+            result_embed = discord.Embed(title="🎉 Correct!", color=0x4ecdc4)
+            result_embed.add_field(name="Reward", value=f"💵 +{question['reward']} Rp", inline=True)
+        else:
+            result_embed = discord.Embed(title="❌ Wrong Answer!", color=0xff6b6b)
+            result_embed.add_field(name="Correct Answer", value=question["answer"], inline=True)
+            # Small consolation prize
+            consolation = 25
+            await update_rupiah(ctx.author.id, consolation)
+            result_embed.add_field(name="Consolation Prize", value=f"💵 +{consolation} Rp", inline=True)
+        
+        await message.edit(embed=result_embed)
+        await message.clear_reactions()
+        
+    except asyncio.TimeoutError:
+        timeout_embed = discord.Embed(title="⏰ Time's Up!", color=0xff6b6b)
+        timeout_embed.add_field(name="Correct Answer", value=question["answer"], inline=True)
+        await message.edit(embed=timeout_embed)
+        await message.clear_reactions()
+
+@bot.command(name='guess')
+async def number_guess(ctx):
+    """Guess a number between 1-100 to win rupiah!"""
+    target = random.randint(1, 100)
+    max_attempts = 6
+    attempts = 0
+    base_reward = 300
+    
+    embed = discord.Embed(title="🎯 Number Guessing Game!", color=0xffd93d)
+    embed.add_field(name="Challenge", value="I'm thinking of a number between 1-100", inline=False)
+    embed.add_field(name="Max Attempts", value=f"{max_attempts} guesses", inline=True)
+    embed.add_field(name="Max Reward", value=f"💵 {base_reward} Rp", inline=True)
+    embed.set_footer(text="Type your guess!")
+    
+    await ctx.send(embed=embed)
+    
+    def check(message):
+        return message.author == ctx.author and message.channel == ctx.channel
+    
+    while attempts < max_attempts:
+        try:
+            msg = await bot.wait_for('message', timeout=60.0, check=check)
+            try:
+                guess = int(msg.content)
+                attempts += 1
+                
+                if guess == target:
+                    reward = base_reward - (attempts - 1) * 40
+                    await update_rupiah(ctx.author.id, reward)
+                    win_embed = discord.Embed(title="🎉 Correct!", color=0x4ecdc4)
+                    win_embed.add_field(name="Number", value=str(target), inline=True)
+                    win_embed.add_field(name="Attempts", value=f"{attempts}/{max_attempts}", inline=True)
+                    win_embed.add_field(name="Reward", value=f"💵 +{reward} Rp", inline=True)
+                    await ctx.send(embed=win_embed)
+                    return
+                elif guess < target:
+                    hint = f"📈 Too low! ({attempts}/{max_attempts})"
+                elif guess > target:
+                    hint = f"📉 Too high! ({attempts}/{max_attempts})"
+                
+                await ctx.send(hint)
+                
+            except ValueError:
+                await ctx.send("❌ Please enter a valid number!")
+                
+        except asyncio.TimeoutError:
+            timeout_embed = discord.Embed(title="⏰ Time's Up!", color=0xff6b6b)
+            timeout_embed.add_field(name="The Number Was", value=str(target), inline=True)
+            await ctx.send(embed=timeout_embed)
+            return
+    
+    # Game over - max attempts reached
+    lose_embed = discord.Embed(title="🎯 Game Over!", color=0xff6b6b)
+    lose_embed.add_field(name="The Number Was", value=str(target), inline=True)
+    # Small consolation prize for trying
+    consolation = 50
+    await update_rupiah(ctx.author.id, consolation)
+    lose_embed.add_field(name="Consolation Prize", value=f"💵 +{consolation} Rp", inline=True)
+    await ctx.send(embed=lose_embed)
+
+@bot.command(name='rps')
+async def rock_paper_scissors(ctx):
+    """Play Rock Paper Scissors against the bot!"""
+    choices = ["🪨", "📄", "✂️"]
+    choice_names = {"🪨": "Rock", "📄": "Paper", "✂️": "Scissors"}
+    
+    embed = discord.Embed(title="🪨📄✂️ Rock Paper Scissors!", color=0xffd93d)
+    embed.add_field(name="Choose Your Move", value="React with your choice!", inline=False)
+    embed.add_field(name="Rewards", value="Win: 150 Rp\nTie: 50 Rp\nLose: 25 Rp", inline=True)
+    embed.set_footer(text="React with 🪨 📄 or ✂️")
+    
+    message = await ctx.send(embed=embed)
+    for choice in choices:
+        await message.add_reaction(choice)
+    
+    def check(reaction, user):
+        return user == ctx.author and str(reaction.emoji) in choices and reaction.message.id == message.id
+    
+    try:
+        reaction, user = await bot.wait_for('reaction_add', timeout=20.0, check=check)
+        user_choice = str(reaction.emoji)
+        bot_choice = random.choice(choices)
+        
+        result_embed = discord.Embed(title="🪨📄✂️ Results!", color=0x2f3136)
+        result_embed.add_field(name="Your Choice", value=f"{user_choice} {choice_names[user_choice]}", inline=True)
+        result_embed.add_field(name="Bot Choice", value=f"{bot_choice} {choice_names[bot_choice]}", inline=True)
+        
+        # Determine winner
+        if user_choice == bot_choice:
+            result_embed.add_field(name="🤝 Result", value="It's a tie!", inline=False)
+            reward = 50
+            result_embed.color = 0xffd93d
+        elif (user_choice == "🪨" and bot_choice == "✂️") or \
+             (user_choice == "📄" and bot_choice == "🪨") or \
+             (user_choice == "✂️" and bot_choice == "📄"):
+            result_embed.add_field(name="🎉 Result", value="You win!", inline=False)
+            reward = 150
+            result_embed.color = 0x4ecdc4
+        else:
+            result_embed.add_field(name="💸 Result", value="You lose!", inline=False)
+            reward = 25
+            result_embed.color = 0xff6b6b
+        
+        await update_rupiah(ctx.author.id, reward)
+        result_embed.add_field(name="Reward", value=f"💵 +{reward} Rp", inline=True)
+        
+        await message.edit(embed=result_embed)
+        await message.clear_reactions()
+        
+    except asyncio.TimeoutError:
+        timeout_embed = discord.Embed(title="⏰ Too Slow!", color=0xff6b6b)
+        timeout_embed.description = "You took too long to choose!"
+        await message.edit(embed=timeout_embed)
+        await message.clear_reactions()
+
+@bot.command(name='reaction')
+async def reaction_game(ctx):
+    """Test your reaction time!"""
+    embed = discord.Embed(title="⚡ Reaction Time Challenge!", color=0xffd93d)
+    embed.add_field(name="Get Ready...", value="Wait for the 🎯 emoji to appear!", inline=False)
+    embed.add_field(name="Reward", value="Up to 200 Rp based on speed!", inline=True)
+    embed.set_footer(text="Click the 🎯 as fast as you can when it appears!")
+    
+    message = await ctx.send(embed=embed)
+    
+    # Random delay between 2-6 seconds
+    delay = random.uniform(2, 6)
+    await asyncio.sleep(delay)
+    
+    # Show the target
+    start_time = asyncio.get_event_loop().time()
+    target_embed = discord.Embed(title="🎯 NOW! CLICK THE TARGET!", color=0xff0000)
+    await message.edit(embed=target_embed)
+    await message.add_reaction("🎯")
+    
+    def check(reaction, user):
+        return user == ctx.author and str(reaction.emoji) == "🎯" and reaction.message.id == message.id
+    
+    try:
+        reaction, user = await bot.wait_for('reaction_add', timeout=5.0, check=check)
+        end_time = asyncio.get_event_loop().time()
+        reaction_time = end_time - start_time
+        
+        # Calculate reward based on reaction time
+        if reaction_time <= 0.5:
+            reward = 200
+            grade = "⚡ LIGHTNING FAST!"
+            color = 0x4ecdc4
+        elif reaction_time <= 1.0:
+            reward = 150
+            grade = "🔥 Very Fast!"
+            color = 0x4ecdc4
+        elif reaction_time <= 1.5:
+            reward = 100
+            grade = "👍 Good!"
+            color = 0xffd93d
+        elif reaction_time <= 2.5:
+            reward = 75
+            grade = "🐌 A bit slow..."
+            color = 0xff6b6b
+        else:
+            reward = 50
+            grade = "🦥 Very slow!"
+            color = 0xff6b6b
+        
+        await update_rupiah(ctx.author.id, reward)
+        
+        result_embed = discord.Embed(title="⏱️ Reaction Results!", color=color)
+        result_embed.add_field(name="Your Time", value=f"{reaction_time:.3f} seconds", inline=True)
+        result_embed.add_field(name="Grade", value=grade, inline=True)
+        result_embed.add_field(name="Reward", value=f"💵 +{reward} Rp", inline=True)
+        
+        await message.edit(embed=result_embed)
+        await message.clear_reactions()
+        
+    except asyncio.TimeoutError:
+        timeout_embed = discord.Embed(title="😴 Too Slow!", color=0xff6b6b)
+        timeout_embed.description = "You took more than 5 seconds!"
+        # Small consolation prize
+        consolation = 25
+        await update_rupiah(ctx.author.id, consolation)
+        timeout_embed.add_field(name="Consolation Prize", value=f"💵 +{consolation} Rp", inline=True)
+        await message.edit(embed=timeout_embed)
+        await message.clear_reactions()
+
 # Commands List
 @bot.command(name='commands', aliases=['cmd'])
 async def help_command(ctx):
@@ -893,6 +1158,15 @@ async def help_command(ctx):
 `!horserace <bet> <horse 1-6>` - Horse racing
     """
     embed.add_field(name="🎲 Gambling", value=gambling_cmds, inline=False)
+    
+    # Minigames commands
+    minigame_cmds = """
+`!trivia` - Answer trivia questions (up to 250 Rp)
+`!guess` - Number guessing game (up to 300 Rp)
+`!rps` - Rock Paper Scissors (up to 150 Rp)
+`!reaction` - Reaction time test (up to 200 Rp)
+    """
+    embed.add_field(name="🎮 Minigames", value=minigame_cmds, inline=False)
     
     # VIP & Loans
     vip_cmds = """

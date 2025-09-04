@@ -23,9 +23,16 @@ A comprehensive Discord gambling bot featuring a robust rupiah currency system w
 - **Balance Validation**: Prevents negative balances and overflow
 
 ### Gambling Games
-- **Blackjack**: Full card game with dealer AI, hit/stand mechanics
+- **Blackjack**: Full card game with dealer AI, emoji reactions
 - **Horse Racing**: 6 horses with different odds, animated race progress
 - **Coin Flip**: Simple heads/tails betting with house edge
+- **Slots**: 3-reel slot machine with multiple symbols
+
+### Minigames (Skill-Based)
+- **Trivia**: Answer questions to earn rupiah (up to 250 Rp)
+- **Number Guessing**: Guess the number for rewards (up to 300 Rp)
+- **Rock Paper Scissors**: Beat the bot (up to 150 Rp)
+- **Reaction Test**: Fast clicking challenge (up to 200 Rp)
 
 ### VIP System
 - **6 Levels**: Regular → Bronze → Silver → Gold → Diamond → Royal
@@ -54,6 +61,12 @@ A comprehensive Discord gambling bot featuring a robust rupiah currency system w
 - `!blackjack <bet>` - Start blackjack game (use emoji reactions 🃏/✋)
 - `!slots <bet>` - Play the slot machine with 3 reels
 - `!horserace <bet> <horse 1-6>` - Bet on horse racing
+
+### Minigames (Earn Rupiah)
+- `!trivia` - Answer trivia questions (up to 250 Rp)
+- `!guess` - Number guessing game (up to 300 Rp)
+- `!rps` - Rock Paper Scissors against bot (up to 150 Rp)
+- `!reaction` - Reaction time challenge (up to 200 Rp)
 
 ### VIP & Loans
 - `!vip` - Check VIP status and benefits
