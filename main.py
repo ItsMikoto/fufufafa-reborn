@@ -266,48 +266,65 @@ async def blackjack(ctx, bet: int):
         await handle_blackjack_end(ctx, "blackjack")
         return
     
-    embed.set_footer(text="Use !hit to draw a card or !stand to end your turn")
-    await ctx.send(embed=embed)
+    embed.set_footer(text="React with 🃏 to HIT or ✋ to STAND")
+    message = await ctx.send(embed=embed)
+    await message.add_reaction("🃏")
+    await message.add_reaction("✋")
+    
+    # Wait for user reaction
+    await handle_blackjack_reactions(ctx, message, game)
 
-@bot.command(name='hit')
-async def blackjack_hit(ctx):
-    """Draw another card in blackjack"""
-    if ctx.author.id not in active_blackjack_games:
-        await ctx.send("❌ You don't have an active blackjack game!")
-        return
+async def handle_blackjack_reactions(ctx, message, game):
+    """Handle blackjack reactions for hit/stand"""
+    def check(reaction, user):
+        return user == ctx.author and str(reaction.emoji) in ["🃏", "✋"] and reaction.message.id == message.id
     
-    game = active_blackjack_games[ctx.author.id]
-    game.player_hand.append(game.deal_card())
-    player_value = game.hand_value(game.player_hand)
-    
-    embed = discord.Embed(title="🃏 Card Drawn!", color=0x2f3136)
-    embed.add_field(name="Your Hand", 
-                   value=f"{game.format_hand(game.player_hand)} (Value: {player_value})", 
-                   inline=False)
-    embed.add_field(name="Dealer Hand", 
-                   value=f"{game.format_hand(game.dealer_hand, hide_first=True)}", 
-                   inline=False)
-    
-    if player_value > 21:
-        embed.set_footer(text="💥 BUST! You went over 21!")
-        await ctx.send(embed=embed)
-        await handle_blackjack_end(ctx, "bust")
-    elif player_value == 21:
-        embed.set_footer(text="🎯 Perfect 21!")
-        await ctx.send(embed=embed)
-        await handle_blackjack_end(ctx, "21")
-    else:
-        embed.set_footer(text="Use !hit to draw another card or !stand to end your turn")
-        await ctx.send(embed=embed)
-
-@bot.command(name='stand')
-async def blackjack_stand(ctx):
-    """End your turn in blackjack"""
-    if ctx.author.id not in active_blackjack_games:
-        await ctx.send("❌ You don't have an active blackjack game!")
-        return
-    
-    await handle_blackjack_end(ctx, "stand")
+    while ctx.author.id in active_blackjack_games:
+        try:
+            reaction, user = await bot.wait_for('reaction_add', timeout=60.0, check=check)
+            await message.remove_reaction(reaction.emoji, user)
+            
+            if str(reaction.emoji) == "🃏":  # Hit
+                game.player_hand.append(game.deal_card())
+                player_value = game.hand_value(game.player_hand)
+                
+                embed = discord.Embed(title="🃏 Card Drawn!", color=0x2f3136)
+                embed.add_field(name="Your Hand", 
+                               value=f"{game.format_hand(game.player_hand)} (Value: {player_value})", 
+                               inline=False)
+                embed.add_field(name="Dealer Hand", 
+                               value=f"{game.format_hand(game.dealer_hand, hide_first=True)}", 
+                               inline=False)
+                
+                if player_value > 21:
+                    embed.set_footer(text="💥 BUST! You went over 21!")
+                    await message.edit(embed=embed)
+                    await message.clear_reactions()
+                    await handle_blackjack_end(ctx, "bust")
+                    return
+                elif player_value == 21:
+                    embed.set_footer(text="🎯 Perfect 21!")
+                    await message.edit(embed=embed)
+                    await message.clear_reactions()
+                    await handle_blackjack_end(ctx, "21")
+                    return
+                else:
+                    embed.set_footer(text="React with 🃏 to HIT or ✋ to STAND")
+                    await message.edit(embed=embed)
+                    
+            elif str(reaction.emoji) == "✋":  # Stand
+                await message.clear_reactions()
+                await handle_blackjack_end(ctx, "stand")
+                return
+                
+        except asyncio.TimeoutError:
+            embed = discord.Embed(title="⏰ Blackjack Game Timed Out!", color=0xff6b6b)
+            embed.description = "You took too long to make a decision. Game cancelled."
+            await message.edit(embed=embed)
+            await message.clear_reactions()
+            if ctx.author.id in active_blackjack_games:
+                del active_blackjack_games[ctx.author.id]
+            return
 
 async def handle_blackjack_end(ctx, reason):
     game = active_blackjack_games[ctx.author.id]
@@ -379,6 +396,98 @@ async def handle_blackjack_end(ctx, reason):
     del active_blackjack_games[ctx.author.id]
     await ctx.send(embed=embed)
 
+# Slots Game
+@bot.command(name='slots', aliases=['slot'])
+async def slots_game(ctx, bet: int):
+    """Play the slot machine!"""
+    if bet <= 0:
+        await ctx.send("❌ Bet amount must be positive!")
+        return
+    
+    user_rupiah = await get_rupiah(ctx.author.id)
+    if bet > user_rupiah:
+        await ctx.send(f"❌ You don't have enough rupiah! Balance: {user_rupiah:,} Rp")
+        return
+    
+    # Slot symbols with different rarities
+    symbols = {
+        "🍒": {"weight": 30, "value": 2},
+        "🍋": {"weight": 25, "value": 3},
+        "🍊": {"weight": 20, "value": 4},
+        "🍇": {"weight": 15, "value": 5},
+        "🔔": {"weight": 8, "value": 10},
+        "⭐": {"weight": 2, "value": 50}
+    }
+    
+    symbol_list = []
+    weights = []
+    for symbol, data in symbols.items():
+        symbol_list.append(symbol)
+        weights.append(data["weight"])
+    
+    # Spinning animation
+    embed = discord.Embed(title="🎰 SLOT MACHINE 🎰", color=0xffd93d)
+    embed.add_field(name="Spinning...", value="🎲 🎲 🎲", inline=False)
+    embed.add_field(name="Bet", value=f"💵 {bet:,} Rp", inline=True)
+    
+    message = await ctx.send(embed=embed)
+    await asyncio.sleep(1)
+    
+    # Spin the reels
+    reel1 = random.choices(symbol_list, weights=weights)[0]
+    embed.set_field_at(0, name="Spinning...", value=f"{reel1} 🎲 🎲", inline=False)
+    await message.edit(embed=embed)
+    await asyncio.sleep(0.8)
+    
+    reel2 = random.choices(symbol_list, weights=weights)[0]
+    embed.set_field_at(0, name="Spinning...", value=f"{reel1} {reel2} 🎲", inline=False)
+    await message.edit(embed=embed)
+    await asyncio.sleep(0.8)
+    
+    reel3 = random.choices(symbol_list, weights=weights)[0]
+    result = [reel1, reel2, reel3]
+    
+    embed = discord.Embed(title="🎰 SLOT MACHINE RESULT 🎰", color=0x2f3136)
+    embed.add_field(name="Result", value=f"{reel1} {reel2} {reel3}", inline=False)
+    
+    # Calculate winnings
+    winnings = 0
+    if result[0] == result[1] == result[2]:  # Three of a kind
+        multiplier = symbols[result[0]]["value"]
+        winnings = bet * multiplier
+        embed.add_field(name="🎉 JACKPOT!", value=f"Three {result[0]}s!", inline=False)
+        embed.add_field(name="Won", value=f"💵 +{winnings - bet:,} Rp (x{multiplier})", inline=True)
+        embed.color = 0x4ecdc4
+    elif result[0] == result[1] or result[1] == result[2] or result[0] == result[2]:  # Two of a kind
+        # Find the matching pair
+        if result[0] == result[1]:
+            match_symbol = result[0]
+        elif result[1] == result[2]:
+            match_symbol = result[1]
+        else:
+            match_symbol = result[0]
+        
+        multiplier = max(1.5, symbols[match_symbol]["value"] * 0.3)
+        winnings = int(bet * multiplier)
+        embed.add_field(name="🎊 Two of a Kind!", value=f"Two {match_symbol}s!", inline=False)
+        embed.add_field(name="Won", value=f"💵 +{winnings - bet:,} Rp (x{multiplier:.1f})", inline=True)
+        embed.color = 0xffd93d
+    else:  # No match
+        embed.add_field(name="💸 No Match", value="Better luck next time!", inline=False)
+        embed.add_field(name="Lost", value=f"💵 -{bet:,} Rp", inline=True)
+        embed.color = 0xff6b6b
+    
+    # Update rupiah
+    if winnings > 0:
+        profit = winnings - bet
+        await update_rupiah(ctx.author.id, profit)
+        await update_game_stats(ctx.author.id, True, profit)
+    else:
+        await update_rupiah(ctx.author.id, -bet)
+        await update_game_stats(ctx.author.id, False, bet)
+    
+    await message.edit(embed=embed)
+
 # Horse Racing
 @bot.command(name='horserace', aliases=['hr'])
 async def horse_race(ctx, bet: int, horse: int):
@@ -396,25 +505,25 @@ async def horse_race(ctx, bet: int, horse: int):
         await ctx.send(f"❌ You don't have enough rupiah! Balance: {user_rupiah:,} Rp")
         return
     
-    # Horse names and emojis
+    # Horse names and emojis with win probabilities
     horses = [
-        ("🐎 Thunder", 2.1),
-        ("🏇 Lightning", 3.2),
-        ("🐴 Storm", 4.5),
-        ("🦄 Magic", 6.0),
-        ("🐎 Blaze", 2.8),
-        ("🏇 Spirit", 5.2)
+        ("⚡ Thunder", 2.1, 0.35),
+        ("🔥 Lightning", 3.2, 0.25),
+        ("💨 Storm", 4.5, 0.18),
+        ("✨ Magic", 6.0, 0.12),
+        ("🌟 Blaze", 2.8, 0.28),
+        ("🚀 Spirit", 5.2, 0.15)
     ]
     
     embed = discord.Embed(title="🏁 Horse Race Starting!", color=0xffd93d)
     embed.description = "The race is about to begin!"
     
     race_field = ""
-    for i, (name, odds) in enumerate(horses, 1):
+    for i, (name, odds, prob) in enumerate(horses, 1):
         marker = "👑" if i == horse else "🔸"
         race_field += f"{marker} Horse {i}: {name} (Odds: {odds}:1)\n"
     
-    embed.add_field(name="🐎 Horses", value=race_field, inline=False)
+    embed.add_field(name="🏁 Horses & Odds", value=race_field, inline=False)
     embed.add_field(name="Your Bet", value=f"💵 {bet:,} Rp on Horse {horse}", inline=True)
     
     message = await ctx.send(embed=embed)
@@ -439,9 +548,10 @@ async def horse_race(ctx, bet: int, horse: int):
         await message.edit(embed=embed)
         await asyncio.sleep(1.5)
     
-    # Determine winner
-    winner = random.choices(list(range(1, 7)), weights=[0.2, 0.15, 0.12, 0.08, 0.18, 0.10])[0]
-    winner_name, odds = horses[winner - 1]
+    # Determine winner based on probabilities
+    probabilities = [horse[2] for horse in horses]
+    winner = random.choices(list(range(1, 7)), weights=probabilities)[0]
+    winner_name, odds, prob = horses[winner - 1]
     
     embed = discord.Embed(title="🏁 Race Finished!", color=0x4ecdc4 if winner == horse else 0xff6b6b)
     embed.add_field(name="🥇 Winner", value=f"Horse {winner}: {winner_name}", inline=False)
@@ -759,6 +869,50 @@ async def leaderboard(ctx):
         leaderboard_text += f"{medals[i]} **{username}** {vip_emoji}\n💵 {rupiah:,} Rp\n\n"
     
     embed.description = leaderboard_text
+    await ctx.send(embed=embed)
+
+# Commands List
+@bot.command(name='commands', aliases=['cmd'])
+async def help_command(ctx):
+    """Show available commands"""
+    embed = discord.Embed(title="🎰 Rupiah Casino Bot Commands", color=0xffd700)
+    
+    # Currency commands
+    currency_cmds = """
+`!balance` - Check your rupiah and VIP status
+`!daily` - Claim daily rupiah reward
+`!leaderboard` - Top rupiah holders
+    """
+    embed.add_field(name="💰 Currency", value=currency_cmds, inline=False)
+    
+    # Gambling commands
+    gambling_cmds = """
+`!coinflip <bet> <heads/tails>` - Coin flip betting
+`!blackjack <bet>` - Blackjack (use 🃏/✋ reactions)
+`!slots <bet>` - Slot machine game
+`!horserace <bet> <horse 1-6>` - Horse racing
+    """
+    embed.add_field(name="🎲 Gambling", value=gambling_cmds, inline=False)
+    
+    # VIP & Loans
+    vip_cmds = """
+`!vip` - Check VIP status and benefits
+`!loan <amount>` - Request loan (VIP required)
+`!repay [amount]` - Repay loan
+    """
+    embed.add_field(name="👑 VIP & Loans", value=vip_cmds, inline=False)
+    
+    if ctx.author.guild_permissions.administrator:
+        admin_cmds = """
+`!give <user> <amount>` - Give rupiah
+`!take <user> <amount>` - Take rupiah
+`!setbalance <user> <amount>` - Set balance
+`!kick <user> [reason]` - Kick member
+`!ban <user> [reason]` - Ban member
+        """
+        embed.add_field(name="⚙️ Admin Only", value=admin_cmds, inline=False)
+    
+    embed.set_footer(text="🎆 Good luck gambling!")
     await ctx.send(embed=embed)
 
 # Error handling

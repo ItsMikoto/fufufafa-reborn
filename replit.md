@@ -51,9 +51,8 @@ A comprehensive Discord gambling bot featuring a robust rupiah currency system w
 
 ### Gambling
 - `!coinflip <bet> <heads/tails>` - Bet on coin flip
-- `!blackjack <bet>` - Start blackjack game
-- `!hit` - Draw card in blackjack
-- `!stand` - End turn in blackjack
+- `!blackjack <bet>` - Start blackjack game (use emoji reactions 🃏/✋)
+- `!slots <bet>` - Play the slot machine with 3 reels
 - `!horserace <bet> <horse 1-6>` - Bet on horse racing
 
 ### VIP & Loans
