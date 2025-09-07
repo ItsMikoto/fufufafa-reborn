@@ -427,96 +427,107 @@ async def handle_blackjack_end(ctx, reason):
     await ctx.send(embed=embed)
 
 # Slots Game
-@bot.command(name='slots', aliases=['slot'])
+@bot.command(name='slots', aliases=['slot','s'])
 @commands.cooldown(1, 4, commands.BucketType.user)
-async def slots_game(ctx, bet: int):
-    """Play the slot machine!"""
+async def slots(ctx, bet: int):
+    import random
+    import asyncio
+    from discord import Embed
+
+    # validasi bet
     if bet <= 0:
         await ctx.send("❌ Bet amount must be positive!")
         return
-    
+
     user_rupiah = await get_rupiah(ctx.author.id)
     if bet > user_rupiah:
         await ctx.send(f"❌ You don't have enough rupiah! Balance: {user_rupiah:,} Rp")
         return
-    
-    # Slot symbols with different rarities
+
+    # simbol slot dengan rarity (weight) dan payout (value)
     symbols = {
         "🍒": {"weight": 30, "value": 2},
         "🍋": {"weight": 25, "value": 3},
-        "🍊": {"weight": 20, "value": 4},
-        "🍇": {"weight": 15, "value": 5},
-        "🔔": {"weight": 8, "value": 10},
-        "⭐": {"weight": 2, "value": 50}
+        "🍉": {"weight": 20, "value": 5},
+        "⭐": {"weight": 10, "value": 10},
+        "🎲": {"weight": 8, "value": 20},
+        "🎁": {"weight": 7, "value": 0},  # scatter
+        "💎": {"weight": 1, "value": 50}  # ultra rare
     }
-    
-    symbol_list = []
-    weights = []
-    for symbol, data in symbols.items():
-        symbol_list.append(symbol)
-        weights.append(data["weight"])
-    
-    # Spinning animation
-    embed = discord.Embed(title="🎰 SLOT MACHINE 🎰", color=0xffd93d)
+
+    # buat list simbol & weights untuk random.choices
+    symbol_list = list(symbols.keys())
+    weights = [symbols[s]["weight"] for s in symbol_list]
+
+    # init embed animasi
+    embed = Embed(title="🎰 SLOT MACHINE 🎰", color=0xffd93d)
     embed.add_field(name="Spinning...", value="🎲 🎲 🎲", inline=False)
     embed.add_field(name="Bet", value=f"💵 {bet:,} Rp", inline=True)
-    
     message = await ctx.send(embed=embed)
-    await asyncio.sleep(1)
-    
-    # Spin the reels
-    reel1 = random.choices(symbol_list, weights=weights)[0]
-    embed.set_field_at(0, name="Spinning...", value=f"{reel1} 🎲 🎲", inline=False)
-    await message.edit(embed=embed)
-    await asyncio.sleep(0.8)
-    
-    reel2 = random.choices(symbol_list, weights=weights)[0]
-    embed.set_field_at(0, name="Spinning...", value=f"{reel1} {reel2} 🎲", inline=False)
-    await message.edit(embed=embed)
-    await asyncio.sleep(0.8)
-    
-    reel3 = random.choices(symbol_list, weights=weights)[0]
-    result = [reel1, reel2, reel3]
-    
-    embed = discord.Embed(title="🎰 SLOT MACHINE RESULT 🎰", color=0x2f3136)
-    embed.add_field(name="Result", value=f"{reel1} {reel2} {reel3}", inline=False)
-    
-    # Calculate winnings
-    winnings = 0
-    if result[0] == result[1] == result[2]:  # Three of a kind
-        multiplier = symbols[result[0]]["value"]
-        winnings = bet * multiplier
-        embed.add_field(name="🎉 JACKPOT!", value=f"Three {result[0]}s!", inline=False)
-        embed.add_field(name="Won", value=f"💵 +{winnings - bet:,} Rp (x{multiplier})", inline=True)
-        embed.color = 0x4ecdc4
-    elif result[0] == result[1] or result[1] == result[2] or result[0] == result[2]:  # Two of a kind
-        # Find the matching pair
-        if result[0] == result[1]:
-            match_symbol = result[0]
-        elif result[1] == result[2]:
-            match_symbol = result[1]
-        else:
-            match_symbol = result[0]
-        
-        multiplier = max(1.5, symbols[match_symbol]["value"] * 0.3)
-        winnings = int(bet * multiplier)
-        embed.add_field(name="🎊 Two of a Kind!", value=f"Two {match_symbol}s!", inline=False)
-        embed.add_field(name="Won", value=f"💵 +{winnings - bet:,} Rp (x{multiplier:.1f})", inline=True)
-        embed.color = 0xffd93d
-    else:  # No match
-        embed.add_field(name="💸 No Match", value="Better luck next time!", inline=False)
-        embed.add_field(name="Lost", value=f"💵 -{bet:,} Rp", inline=True)
-        embed.color = 0xff6b6b
-    
-    # Update rupiah
-    if winnings > 0:
-        profit = winnings - bet
-        await update_rupiah(ctx.author.id, profit)
-        await update_game_stats(ctx.author.id, True, profit)
+
+    # spin reels dengan animasi
+    reels = []
+    for i in range(3):
+        reel = random.choices(symbol_list, weights=weights)[0]
+        reels.append(reel)
+        display = " ".join(reels + ["🎲"]*(2-i))
+        embed.set_field_at(0, name="Spinning...", value=display, inline=False)
+        await message.edit(embed=embed)
+        await asyncio.sleep(0.8)
+
+    # hitung scatter & payout
+    scatter_count = reels.count("🎁")
+    payout = 0
+    result_message = ""
+
+    if scatter_count >= 2:
+        if scatter_count == 2:
+            bonus = bet * random.randint(1, 3)
+            payout += bonus
+            result_message = f"🎁 SCATTER BONUS! Kamu dapet {bonus} Rp!"
+        else:  # scatter_count == 3
+            bonus = bet * random.randint(2, 5)
+            payout += bonus
+            # free spin
+            free_reels = random.choices(symbol_list, weights=weights, k=3)
+            free_payout = 0
+            if free_reels.count("🎁") < 2:  # free spin normal
+                if free_reels[0] == free_reels[1] == free_reels[2]:
+                    free_payout = bet * symbols[free_reels[0]]["value"]
+                elif free_reels[0] == free_reels[1] or free_reels[1] == free_reels[2] or free_reels[0] == free_reels[2]:
+                    match_symbol = free_reels[0] if free_reels[0] == free_reels[1] or free_reels[0] == free_reels[2] else free_reels[1]
+                    free_payout = int(bet * (symbols[match_symbol]["value"]/2))
+            payout += free_payout
+            result_message = (
+                f"🎁🎁🎁 SUPER SCATTER BONUS! +{bonus} Rp!\n"
+                f"Free Spin → {' | '.join(free_reels)} (Menang {free_payout} Rp)"
+            )
     else:
-        await update_rupiah(ctx.author.id, -bet)
-        await update_game_stats(ctx.author.id, False, bet)
-    
+        # normal payout
+        if reels[0] == reels[1] == reels[2]:
+            multiplier = symbols[reels[0]]["value"]
+            # tambahan: ultra rare jackpot x2
+            if reels[0] == "💎":
+                multiplier *= 2
+            payout = bet * multiplier
+            result_message = f"🎉 Three {reels[0]}s! Menang {payout} Rp!"
+        elif reels[0] == reels[1] or reels[1] == reels[2] or reels[0] == reels[2]:
+            match_symbol = reels[0] if reels[0] == reels[1] or reels[0] == reels[2] else reels[1]
+            payout = int(bet * (symbols[match_symbol]["value"]/2))
+            result_message = f"🎊 Two {match_symbol}s! Menang {payout} Rp!"
+        else:
+            payout = 0
+            result_message = f"💸 No Match! Kalah {bet} Rp."
+
+    # update saldo
+    net_change = payout - bet if payout > 0 else -bet
+    await update_rupiah(ctx.author.id, net_change)
+
+    # kirim embed hasil akhir dengan warna sesuai hasil
+    embed_color = 0x2f3136 if payout == 0 else 0x4ecdc4
+    embed = Embed(title="🎰 SLOT RESULT 🎰", color=embed_color)
+    embed.add_field(name="Result", value=" | ".join(reels), inline=False)
+    embed.add_field(name="Info", value=result_message, inline=False)
     await message.edit(embed=embed)
 
 # Horse Racing
@@ -908,73 +919,79 @@ async def leaderboard(ctx):
     await ctx.send(embed=embed)
 
 # Minigames for Earning Rupiah
+import aiohttp
+import html
+
 @bot.command(name='trivia')
-@commands.cooldown(1, 5, commands.BucketType.user)
+@commands.cooldown(1, 15, commands.BucketType.user)
 async def trivia_game(ctx):
-    """Answer trivia questions to earn rupiah!"""
-    questions = [
-        {"question": "What is the capital of Indonesia?", "options": ["A) Jakarta", "B) Surabaya", "C) Bandung", "D) Medan"], "answer": "A", "reward": 500},
-        {"question": "Which planet is known as the Red Planet?", "options": ["A) Venus", "B) Mars", "C) Jupiter", "D) Saturn"], "answer": "B", "reward": 400},
-        {"question": "What is 25 x 16?", "options": ["A) 400", "B) 410", "C) 390", "D) 420"], "answer": "A", "reward": 600},
-        {"question": "Which programming language is known for web development?", "options": ["A) Python", "B) JavaScript", "C) C++", "D) Java"], "answer": "B", "reward": 450},
-        {"question": "What year did Indonesia declare independence?", "options": ["A) 1945", "B) 1944", "C) 1946", "D) 1947"], "answer": "A", "reward": 550},
-        {"question": "Who painted the Mona Lisa?", "options": ["A) Van Gogh", "B) Da Vinci", "C) Picasso", "D) Monet"], "answer": "B", "reward": 400},
-        {"question": "What is the largest ocean on Earth?", "options": ["A) Atlantic", "B) Indian", "C) Arctic", "D) Pacific"], "answer": "D", "reward": 350},
-        {"question": "Which element has the symbol 'Au'?", "options": ["A) Silver", "B) Gold", "C) Copper", "D) Iron"], "answer": "B", "reward": 500},
-        {"question": "What is the speed of light?", "options": ["A) 300,000 km/s", "B) 150,000 km/s", "C) 299,792,458 m/s", "D) 250,000 km/s"], "answer": "C", "reward": 750},
-        {"question": "Which country has the most time zones?", "options": ["A) Russia", "B) USA", "C) China", "D) Canada"], "answer": "A", "reward": 600},
-        {"question": "What is the smallest prime number?", "options": ["A) 0", "B) 1", "C) 2", "D) 3"], "answer": "C", "reward": 400},
-        {"question": "Who invented the telephone?", "options": ["A) Edison", "B) Bell", "C) Tesla", "D) Marconi"], "answer": "B", "reward": 450},
-        {"question": "What is the currency of Japan?", "options": ["A) Yuan", "B) Won", "C) Yen", "D) Ringgit"], "answer": "C", "reward": 300},
-        {"question": "Which gas makes up most of Earth's atmosphere?", "options": ["A) Oxygen", "B) Carbon Dioxide", "C) Nitrogen", "D) Hydrogen"], "answer": "C", "reward": 500},
-        {"question": "What is 144 ÷ 12?", "options": ["A) 12", "B) 10", "C) 14", "D) 11"], "answer": "A", "reward": 350},
-        {"question": "Which planet is closest to the Sun?", "options": ["A) Venus", "B) Mercury", "C) Earth", "D) Mars"], "answer": "B", "reward": 400},
-        {"question": "Who wrote Romeo and Juliet?", "options": ["A) Dickens", "B) Shakespeare", "C) Austen", "D) Wilde"], "answer": "B", "reward": 450},
-        {"question": "What is the hardest natural substance?", "options": ["A) Iron", "B) Quartz", "C) Diamond", "D) Gold"], "answer": "C", "reward": 500},
-        {"question": "Which Indonesian island is known as 'Island of Gods'?", "options": ["A) Java", "B) Bali", "C) Sumatra", "D) Lombok"], "answer": "B", "reward": 600},
-        {"question": "What does 'www' stand for?", "options": ["A) World Wide Web", "B) World Wide Wait", "C) World Web Wide", "D) Wide World Web"], "answer": "A", "reward": 350}
-    ]
-    
-    question = random.choice(questions)
-    
+    """Answer trivia questions from the internet to earn rupiah + XP!"""
+
+    # ambil soal dari Open Trivia DB
+    async with aiohttp.ClientSession() as session:
+        async with session.get("https://opentdb.com/api.php?amount=1&type=multiple") as resp:
+            data = await resp.json()
+            q = data["results"][0]
+            question_text = html.unescape(q["question"])
+            correct_answer = html.unescape(q["correct_answer"])
+            incorrect_answers = [html.unescape(ans) for ans in q["incorrect_answers"]]
+
+            options = incorrect_answers + [correct_answer]
+            random.shuffle(options)
+
+    # set reward berdasarkan difficulty
+    difficulty = q["difficulty"]
+    reward_map = {"easy": 300, "medium": 500, "hard": 800}
+    reward = reward_map.get(difficulty, 300)
+    xp_reward = {"easy": 5, "medium": 10, "hard": 20}.get(difficulty, 5)
+
+    # buat embed
     embed = discord.Embed(title="🧠 Trivia Challenge!", color=0x4ecdc4)
-    embed.add_field(name="Question", value=question["question"], inline=False)
-    
-    options_text = "\n".join(question["options"])
-    embed.add_field(name="Options", value=options_text, inline=False)
-    embed.add_field(name="Reward", value=f"💵 {question['reward']} Rp", inline=True)
-    embed.set_footer(text="React with 🇦 🇧 🇨 🇩 to answer!")
-    
-    message = await ctx.send(embed=embed)
+    embed.add_field(name="Question", value=question_text, inline=False)
+
+    options_dict = {}
     reactions = ["🇦", "🇧", "🇨", "🇩"]
+    options_text = ""
+    for i, option in enumerate(options):
+        label = chr(65+i)  # A, B, C, D
+        options_dict[label] = option
+        options_text += f"{label}) {option}\n"
+    embed.add_field(name="Options", value=options_text, inline=False)
+    embed.add_field(name="Reward", value=f"💵 {reward} Rp | ⭐ {xp_reward} XP", inline=True)
+    embed.set_footer(text="React with 🇦 🇧 🇨 🇩 to answer!")
+
+    message = await ctx.send(embed=embed)
+
     for reaction in reactions:
         await message.add_reaction(reaction)
-    
+
     def check(reaction, user):
         return user == ctx.author and str(reaction.emoji) in reactions and reaction.message.id == message.id
-    
+
     try:
         reaction, user = await bot.wait_for('reaction_add', timeout=30.0, check=check)
-        user_answer = {"🇦": "A", "🇧": "B", "🇨": "C", "🇩": "D"}[str(reaction.emoji)]
-        
-        if user_answer == question["answer"]:
-            await update_rupiah(ctx.author.id, question["reward"])
+        user_answer_label = {"🇦": "A", "🇧": "B", "🇨": "C", "🇩": "D"}[str(reaction.emoji)]
+        user_answer = options_dict[user_answer_label]
+
+        if user_answer == correct_answer:
+            await update_rupiah(ctx.author.id, reward)
+            await update_xp(ctx.author.id, xp_reward)
             result_embed = discord.Embed(title="🎉 Correct!", color=0x4ecdc4)
-            result_embed.add_field(name="Reward", value=f"💵 +{question['reward']} Rp", inline=True)
+            result_embed.add_field(name="Reward", value=f"💵 +{reward} Rp | ⭐ +{xp_reward} XP", inline=True)
         else:
-            result_embed = discord.Embed(title="❌ Wrong Answer!", color=0xff6b6b)
-            result_embed.add_field(name="Correct Answer", value=question["answer"], inline=True)
-            # Increased consolation prize
             consolation = 100
             await update_rupiah(ctx.author.id, consolation)
-            result_embed.add_field(name="Consolation Prize", value=f"💵 +{consolation} Rp", inline=True)
-        
+            await update_xp(ctx.author.id, 2)  # kecilin XP consolation
+            result_embed = discord.Embed(title="❌ Wrong Answer!", color=0xff6b6b)
+            result_embed.add_field(name="Correct Answer", value=correct_answer, inline=True)
+            result_embed.add_field(name="Consolation Prize", value=f"💵 +{consolation} Rp | ⭐ +2 XP", inline=True)
+
         await message.edit(embed=result_embed)
         await message.clear_reactions()
-        
+
     except asyncio.TimeoutError:
         timeout_embed = discord.Embed(title="⏰ Time's Up!", color=0xff6b6b)
-        timeout_embed.add_field(name="Correct Answer", value=question["answer"], inline=True)
+        timeout_embed.add_field(name="Correct Answer", value=correct_answer, inline=True)
         await message.edit(embed=timeout_embed)
         await message.clear_reactions()
 
