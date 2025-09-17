@@ -79,6 +79,23 @@ async def get_rupiah(user_id):
     user_data = await get_user_data(user_id)
     return user_data[1]
 
+async def update_xp(user_id, xp_amount):
+    """Update user XP (currently not stored in database, but function exists for future use)"""
+    # This function exists for future XP implementation
+    # For now it's a placeholder that does nothing
+    pass
+
+async def update_game_stats(user_id, won, amount):
+    """Update game statistics for a user"""
+    conn = sqlite3.connect('gambling_bot.db')
+    c = conn.cursor()
+    if won:
+        c.execute('UPDATE users SET total_winnings = total_winnings + ?, games_played = games_played + 1 WHERE user_id = ?', (amount, user_id))
+    else:
+        c.execute('UPDATE users SET total_losses = total_losses + ?, games_played = games_played + 1 WHERE user_id = ?', (amount, user_id))
+    conn.commit()
+    conn.close()
+
 # Bot events
 @bot.event
 async def on_ready():
@@ -170,7 +187,7 @@ async def daily_reward(ctx):
 # Basic Gambling Commands
 @bot.command(name='coinflip', aliases=['cf'])
 @commands.cooldown(1, 4, commands.BucketType.user)
-async def coinflip(ctx, bet: int, choice: str = None):
+async def coinflip(ctx, bet: int, choice: str = ""):
     """Bet rupiah on a coin flip (heads/tails)"""
     if bet <= 0:
         await ctx.send("❌ Bet amount must be positive!")
@@ -771,36 +788,40 @@ async def repay_loan(ctx, amount: Optional[int] = None):
         await ctx.send("❌ You don't have any active loans!")
         return
     
+    # Ensure amount is not None for type safety
+    repay_amount: int
     if amount is None:
-        amount = loan_amount
+        repay_amount = loan_amount
+    else:
+        repay_amount = amount
     
-    if amount <= 0:
+    if repay_amount <= 0:
         await ctx.send("❌ Repayment amount must be positive!")
         return
     
-    if amount > loan_amount:
-        amount = loan_amount
+    if repay_amount > loan_amount:
+        repay_amount = loan_amount
     
     user_rupiah = await get_rupiah(ctx.author.id)
-    if amount > user_rupiah:
+    if repay_amount > user_rupiah:
         await ctx.send(f"❌ You don't have enough rupiah! Balance: {user_rupiah:,} Rp")
         return
     
     # Process repayment
-    await update_rupiah(ctx.author.id, -amount)
-    new_loan_amount = loan_amount - amount
+    await update_rupiah(ctx.author.id, -repay_amount)
+    new_loan_amount = loan_amount - repay_amount
     
     conn = sqlite3.connect('gambling_bot.db')
     c = conn.cursor()
     if new_loan_amount <= 0:
         c.execute('UPDATE users SET loan_amount = 0, loan_due_date = NULL WHERE user_id = ?', (ctx.author.id,))
         embed = discord.Embed(title="✅ Loan Fully Repaid!", color=0x4ecdc4)
-        embed.add_field(name="Paid", value=f"{amount:,} Rp", inline=True)
+        embed.add_field(name="Paid", value=f"{repay_amount:,} Rp", inline=True)
         embed.add_field(name="Status", value="Loan Cleared! 🎉", inline=True)
     else:
         c.execute('UPDATE users SET loan_amount = ? WHERE user_id = ?', (new_loan_amount, ctx.author.id))
         embed = discord.Embed(title="💰 Partial Repayment", color=0xffd93d)
-        embed.add_field(name="Paid", value=f"{amount:,} Rp", inline=True)
+        embed.add_field(name="Paid", value=f"{repay_amount:,} Rp", inline=True)
         embed.add_field(name="Remaining", value=f"{new_loan_amount:,} Rp", inline=True)
     
     conn.commit()
@@ -1033,7 +1054,7 @@ async def number_guess(ctx):
                     return
                 elif guess < target:
                     hint = f"📈 Too low! ({attempts}/{max_attempts})"
-                elif guess > target:
+                else:  # guess > target
                     hint = f"📉 Too high! ({attempts}/{max_attempts})"
                 
                 await ctx.send(hint)
