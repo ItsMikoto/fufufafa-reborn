@@ -95,6 +95,12 @@ async def update_game_stats(user_id, won, amount):
         c.execute('UPDATE users SET total_losses = total_losses + ?, games_played = games_played + 1 WHERE user_id = ?', (amount, user_id))
     conn.commit()
     conn.close()
+    
+    # Check for VIP upgrade
+    new_vip = await check_vip_upgrade(user_id)
+    if new_vip:
+        return new_vip
+    return None
 
 # Bot events
 @bot.event
@@ -109,15 +115,15 @@ async def balance(ctx):
     """Check your rupiah balance"""
     rupiah = await get_rupiah(ctx.author.id)
     user_data = await get_user_data(ctx.author.id)
-    vip_level = user_data[6]
+    vip_level = user_data[7]
     vip_emoji = ["", "🥉", "🥈", "🥇", "💎", "👑"][min(vip_level, 5)]
     
     embed = discord.Embed(title=f"💰 {ctx.author.display_name}'s Wallet", color=0x00ff00)
     embed.add_field(name="Rupiah Balance", value=f"💵 {rupiah:,} Rp", inline=False)
     embed.add_field(name="VIP Status", value=f"{vip_emoji} Level {vip_level}", inline=True)
     
-    if user_data[7] > 0:  # loan_amount
-        embed.add_field(name="💸 Active Loan", value=f"{user_data[7]:,} Rp", inline=True)
+    if user_data[8] > 0:  # loan_amount
+        embed.add_field(name="💸 Active Loan", value=f"{user_data[8]:,} Rp", inline=True)
     
     await ctx.send(embed=embed)
 
@@ -151,7 +157,7 @@ async def daily_reward(ctx):
     
     # Calculate daily reward with streak multiplier
     base_reward = 500
-    vip_level = user_data[6]
+    vip_level = user_data[7]
     vip_bonus = vip_level * 100
     
     # Streak bonus: +50% per day up to 300% (7 days)
@@ -638,8 +644,8 @@ async def horse_race(ctx, bet: int, horse: int):
 async def check_vip_upgrade(user_id):
     """Check if user should be upgraded to higher VIP level"""
     user_data = await get_user_data(user_id)
-    total_winnings = user_data[3]
-    current_vip = user_data[6]
+    total_winnings = user_data[4]
+    current_vip = user_data[7]
     
     # VIP level thresholds
     vip_thresholds = [0, 10000, 50000, 200000, 1000000, 5000000]
@@ -663,8 +669,8 @@ async def check_vip_upgrade(user_id):
 async def vip_status(ctx):
     """Check your VIP status and benefits"""
     user_data = await get_user_data(ctx.author.id)
-    vip_level = user_data[6]
-    total_winnings = user_data[3]
+    vip_level = user_data[7]
+    total_winnings = user_data[4]
     
     vip_emojis = ["", "🥉", "🥈", "🥇", "💎", "👑"]
     vip_names = ["Regular", "Bronze", "Silver", "Gold", "Diamond", "Royal"]
@@ -707,8 +713,8 @@ async def request_loan(ctx, amount: int):
         return
     
     user_data = await get_user_data(ctx.author.id)
-    vip_level = user_data[6]
-    current_loan = user_data[7]
+    vip_level = user_data[7]
+    current_loan = user_data[8]
     
     if vip_level < 1:
         await ctx.send("❌ You need VIP Bronze level or higher to request loans!")
@@ -782,7 +788,7 @@ async def request_loan(ctx, amount: int):
 async def repay_loan(ctx, amount: Optional[int] = None):
     """Repay your loan (full amount if no amount specified)"""
     user_data = await get_user_data(ctx.author.id)
-    loan_amount = user_data[7] or 0
+    loan_amount = user_data[8] or 0
     
     if loan_amount <= 0:
         await ctx.send("❌ You don't have any active loans!")
@@ -884,25 +890,6 @@ async def ban_member(ctx, member: discord.Member, *, reason: Optional[str] = Non
     embed.add_field(name="Banned by", value=ctx.author.display_name, inline=True)
     await ctx.send(embed=embed)
 
-# Utility functions
-async def update_game_stats(user_id, won, amount):
-    """Update user's game statistics"""
-    conn = sqlite3.connect('gambling_bot.db')
-    c = conn.cursor()
-    if won:
-        c.execute('UPDATE users SET total_winnings = total_winnings + ?, games_played = games_played + 1 WHERE user_id = ?', 
-                 (amount, user_id))
-    else:
-        c.execute('UPDATE users SET total_losses = total_losses + ?, games_played = games_played + 1 WHERE user_id = ?', 
-                 (amount, user_id))
-    conn.commit()
-    conn.close()
-    
-    # Check for VIP upgrade
-    new_vip = await check_vip_upgrade(user_id)
-    if new_vip:
-        return new_vip
-    return None
 
 # Leaderboard
 @bot.command(name='leaderboard', aliases=['lb', 'top'])
@@ -1222,7 +1209,7 @@ async def rob_user(ctx, target: discord.Member):
     
     robber_rupiah = robber_data[1]
     target_rupiah = target_data[1]
-    target_vip = target_data[6]
+    target_vip = target_data[7]
     
     # Minimum rupiah requirement
     if robber_rupiah < 1000:
